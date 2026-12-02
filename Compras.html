@@ -1810,21 +1810,30 @@ $('dataForm').addEventListener('submit',async e=>{
    datos:payload
   };
   // Carpeta del servidor: se envía el PDF de Compras + la documentación adicional (ARCA, CBU, IIBB, etc.).
-  // NO se reenvía el PDF del proveedor que se usó para autocompletar.
-  const carpeta=window.__folder;
-  if(carpeta&&carpeta.id){
-   const {archivos:_a,extraAttachments:_e,pdfBase64:_p,website:_w,...datosMeta}=payload;
-   datosMeta.comprador=payload.nombreComprador||payload.otroContratante||'';
-   status.textContent='Enviando el PDF de Compras y la documentación adicional…';
-   await SlotsStore.saveCompras(carpeta.id,payload.pdfBase64,datosMeta,(payload.extraAttachments||[]).map(f=>({name:f.name,mimeType:f.mimeType,base64:f.base64})));
-   registro.datos={...payload,archivos:[]};
-   registro.carpetaId=carpeta.id;
+  // Si Compras no abrió una carpeta de la bandeja, se crea una nueva automáticamente: nunca se omite el envío.
+  const {archivos:_a,extraAttachments:_e,pdfBase64:_p,website:_w,...datosMeta}=payload;
+  datosMeta.comprador=payload.nombreComprador||payload.otroContratante||'';
+  const adjuntos=(payload.extraAttachments||[]).filter(f=>f&&f.base64).map(f=>({name:f.name,mimeType:f.mimeType,base64:f.base64}));
+  let carpeta=window.__folder;
+  if(!(carpeta&&carpeta.id)){
+   status.textContent='Creando la carpeta del proveedor…';
+   const originales=(payload.archivos||[]).filter(f=>f&&f.base64).map(f=>({name:f.name,mimeType:f.mimeType,base64:f.base64}));
+   const nuevoId=await SlotsStore.create({razon:payload.razon||payload.nombreFantasia||'Sin nombre',cuit:payload.cuit,tipoTramite:payload.tipoTramite,emailProveedor:payload.correoComercial||payload.correoPagos,cantArchivos:originales.length,kb:Math.round(payload.pdfBase64.length*0.75/1024)},payload.pdfBase64,{archivos:originales});
+   carpeta={id:nuevoId};window.__folder=carpeta;
   }
+  status.textContent='Enviando el PDF de Compras'+(adjuntos.length?' y '+adjuntos.length+' documento(s) adicional(es)':'')+'… No cierre esta página.';
+  const guardado=await SlotsStore.saveCompras(carpeta.id,payload.pdfBase64,datosMeta,adjuntos,(n,tot,nom)=>{status.textContent='Enviando documentación '+n+' de '+tot+(nom?' ('+nom+')':'')+'… No cierre esta página.';});
+  // Verificación: el servidor debe confirmar el PDF de Compras y todos los documentos.
+  const recibidos=((guardado&&guardado.adjuntosCompras)||[]).length;
+  if(!guardado||!guardado.comprasEnviado||recibidos<adjuntos.length)throw new Error('El servidor confirmó '+recibidos+' de '+adjuntos.length+' documentos. Volvé a presionar Enviar.');
+  registro.datos={...payload,archivos:[]};
+  registro.carpetaId=carpeta.id;
   await guardarSolicitudParaSistemas(registro);
   // Se conserva una referencia pequeña para que Sistemas pueda identificar la última entrega.
   try{sessionStorage.setItem('grupoSlots_ultimaSolicitudSistemas',id);}catch(_){}
-  status.textContent='Solicitud guardada correctamente. Abriendo Sistemas…';
-  window.location.href='Sistemas.html';
+  status.className='status success show';
+  status.textContent='✔ Enviado: PDF de Compras'+(adjuntos.length?' + '+adjuntos.length+' documento(s) adicional(es)':'')+'. Abriendo Sistemas…';
+  setTimeout(()=>{window.location.href='Sistemas.html';},1200);
  }catch(err){
   button.disabled=false; button.style.opacity='';
   status.className='status error show';
