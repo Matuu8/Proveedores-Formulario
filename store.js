@@ -4,7 +4,7 @@
 // Modo "local":  respaldo en este navegador (IndexedDB), solo para pruebas.
 (function(){
   // URL de la implementación de Apps Script (termina en /exec). Si la cambiás, solo editás esta línea.
-  const GAS_URL='https://script.google.com/macros/s/AKfycbxyl-QL19VONbA-qBGozkaAzXB41xRRQoaKoNoTi5Db8ttdlrLHdjEpUlZeHMhNWMcdpg/exec';
+  const GAS_URL='https://script.google.com/macros/s/AKfycbyzZEnTRVkdX8pBYGhvHorfjTDsPdCLngsbfbxdNLPBHSvpW8vPW2tWYTLKmT8f66tZQQ/exec';
 
   let mode=null,dbp=null;
   const b64ToBlob=(b64,type='application/pdf')=>{const bin=atob(b64),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type})};
@@ -12,15 +12,24 @@
   const auth=()=>{const t=key();return t?{Authorization:'Basic '+t}:{}};
 
   // Llamada al Apps Script. Se usa text/plain para evitar el preflight CORS (Apps Script no lo soporta).
-  async function gas(action,data={}){
+  async function gasUna(action,data){
     let r;
     try{r=await fetch(GAS_URL,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,key:key(),...data})})}
-    catch(e){throw new Error('No se pudo conectar con el servidor de Google. Revisá tu conexión e intentá de nuevo.')}
+    catch(e){const x=new Error('No se pudo conectar con el servidor de Google. Revisá tu conexión e intentá de nuevo.');x.reintentable=true;throw x}
     let j;
     try{j=await r.json()}
-    catch(e){throw new Error('El servidor de Google no respondió como se esperaba. Verificá que la implementación del Apps Script tenga acceso "Cualquier persona".')}
+    catch(e){const x=new Error('El servidor de Google no respondió como se esperaba. Verificá que la implementación del Apps Script tenga acceso "Cualquier persona".');x.reintentable=true;throw x}
     if(j&&j.error)throw new Error(j.error);
     return j;
+  }
+  // Reintenta solo errores de red (no el alta 'create', para no duplicar carpetas).
+  async function gas(action,data={}){
+    const intentos=action==='create'?1:3;let ultimo;
+    for(let i=0;i<intentos;i++){
+      try{return await gasUna(action,data)}
+      catch(e){ultimo=e;if(!e.reintentable)throw e;await new Promise(ok=>setTimeout(ok,1200*(i+1)))}
+    }
+    throw ultimo;
   }
 
   async function detect(){
@@ -85,9 +94,18 @@
       if(m==='server'){return (await api(`api/envios/${encodeURIComponent(id)}/estado`,{method:'POST',body:JSON.stringify({estado})})).json()}
       const rec=await tx(s=>s.get(id));rec.estado=estado;rec.estadoFecha=new Date().toISOString();await tx(s=>s.put(rec),true);return rec;
     },
-    async saveCompras(id,pdfBase64,datos,adjuntos=[]){
+    // onProgress(n,total,nombre) es opcional: sirve para mostrar el avance al subir cada documento.
+    async saveCompras(id,pdfBase64,datos,adjuntos=[],onProgress){
       const m=await detect();
-      if(m==='gas')return gas('compras',{id,pdfBase64,datos,adjuntos});
+      if(m==='gas'){
+        const lista=(adjuntos||[]).filter(a=>a&&a.base64);
+        await gas('comprasInicio',{id,pdfBase64,datos});
+        for(let i=0;i<lista.length;i++){
+          if(onProgress)onProgress(i+1,lista.length,lista[i].name);
+          await gas('comprasAdjunto',{id,index:i,file:{name:lista[i].name,mimeType:lista[i].mimeType||'',base64:lista[i].base64}});
+        }
+        return gas('comprasFin',{id,total:lista.length});
+      }
       if(m==='server'){return (await api(`api/envios/${encodeURIComponent(id)}/compras`,{method:'POST',body:JSON.stringify({pdfBase64,datos,adjuntos})})).json()}
       const rec=await tx(s=>s.get(id));Object.assign(rec,datos||{},{comprasEnviado:true,comprasFecha:new Date().toISOString(),pdfCompras:b64ToBlob(pdfBase64),
         adjuntosCompras:adjuntos.map(a=>({name:a.name,mimeType:a.mimeType||'',kb:Math.round(a.base64.length*0.75/1024)})),adjuntosData:adjuntos.map(a=>b64ToBlob(a.base64,a.mimeType||'application/octet-stream'))});await tx(s=>s.put(rec),true);return rec;
