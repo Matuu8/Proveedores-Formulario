@@ -2210,7 +2210,7 @@ $('dataForm').addEventListener('submit',async e=>{
  const status=$('status');
  const button=form.querySelector('button[type="submit"]');
  status.className='status success show';
- status.textContent='Generando el formulario de Sistemas y guardando cada documento por separado…';
+ status.textContent='Enviando archivos, por favor espere...';
  button.disabled=true;button.style.opacity='.7';
 
  try{
@@ -2221,18 +2221,25 @@ $('dataForm').addEventListener('submit',async e=>{
   const adjuntos=(payload.extraAttachments||[]).filter(f=>f&&f.base64).map(f=>({name:f.name,mimeType:f.mimeType,base64:f.base64}));
   let carpeta=window.__folder,sinCompras=false;
   if(!(carpeta&&carpeta.id)){
-   status.textContent='Creando la carpeta del proveedor…';
+   status.textContent='Enviando archivos, por favor espere...';
    const originales=(payload.archivos||[]).filter(f=>f&&f.base64).map(f=>({name:f.name,mimeType:f.mimeType,base64:f.base64}));
    const nuevoId=await SlotsStore.create({razon:payload.razon||payload.nombreFantasia||'Sin nombre',cuit:payload.cuit,tipoTramite:payload.tipoTramite,emailProveedor:payload.correoComercial||payload.correoPagos,cantArchivos:originales.length,kb:Math.round(payload.pdfBase64.length*0.75/1024)},payload.pdfBase64,{archivos:originales});
    carpeta={id:nuevoId};window.__folder=carpeta;sinCompras=true;
   }
-  status.textContent='Enviando el formulario de Sistemas a la Base de datos… No cierre esta página.';
-  const res=await SlotsStore.saveSistemas(carpeta.id,payload.pdfBase64,datosMeta,adjuntos,(n,tot,nom)=>{status.textContent='Enviando documentación '+n+' de '+tot+(nom?' ('+nom+')':'')+'… No cierre esta página.';},{sinCompras});
+  status.textContent='Enviando archivos, por favor espere...';
+  const res=await SlotsStore.saveSistemas(carpeta.id,payload.pdfBase64,datosMeta,adjuntos,()=>{},{sinCompras});
   const metaGuardada=(res&&res.meta)||res;
   if(!metaGuardada||!metaGuardada.baseDatosEnviado)throw new Error('El servidor no confirmó el envío a la Base de datos. Volvé a presionar Enviar.');
-  status.className='status success show';
-  status.textContent='✔ Enviado a la Base de datos de Sistemas. Abriéndola…';
-  setTimeout(()=>{window.location.href='Base_de_datos_Sistemas.html';},900);
+  // Se limpia todo lo completado; la carpeta queda marcada como lista (la marca el servidor al recibir el envío)
+  window.__folder=null;
+  form.reset();
+  setTimeout(()=>{
+   status.className='status success show';
+   status.textContent='Documentos enviados.';
+   button.disabled=false;button.style.opacity='';
+   if(window.__inboxRefresh)window.__inboxRefresh();
+   status.scrollIntoView({behavior:'smooth',block:'center'});
+  },80);
  }catch(err){
   button.disabled=false;button.style.opacity='';
   status.className='status error show';

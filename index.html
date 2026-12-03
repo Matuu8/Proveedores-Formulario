@@ -1379,17 +1379,17 @@ $('dataForm').addEventListener('submit',e=>{
  const button=form.querySelector('button[type="submit"]');
  button.disabled=true; button.style.opacity='.7';
  status.className='status success show';
- status.textContent='Generando el PDF del formulario… No cierre esta página.';
+ status.textContent='Enviando archivos, por favor espere...';
  (async()=>{
   try{
    const pdfs=await generarPdfFormulario(payload);
    const pdfBase64=pdfs.full;
-   status.textContent='Enviando la carpeta al Sector de Compras…';
+   status.textContent='Enviando archivos, por favor espere...';
    const archivos=(payload.archivos||[]).map(f=>({name:f.name,mimeType:f.mimeType||'',base64:f.base64}));
    const id=await SlotsStore.create({razon:payload.razon||payload.nombreFantasia||'Sin nombre',cuit:payload.cuit,tipoTramite:payload.tipoTramite,emailProveedor:payload.correoComercial||payload.correoPagos,cantArchivos:archivos.length,kb:Math.round(pdfBase64.length*0.75/1024)},pdfBase64,{formPdfBase64:pdfs.form,archivos});
    form.reset();
    const modo=await SlotsStore.detect();
-   setTimeout(()=>{status.className='status success show';status.textContent='¡Formulario enviado al Sector de Compras! Se envió la carpeta con el PDF del formulario completado y cada archivo cargado ('+id+').'+(modo==='local'?' [Modo prueba: guardado solo en este navegador, abrí la página desde el servidor para enviarlo a otros equipos]':'');status.scrollIntoView({behavior:'smooth',block:'center'});},150);
+   setTimeout(()=>{status.className='status success show';status.textContent='Documentos enviados.';status.scrollIntoView({behavior:'smooth',block:'center'});},150);
   }catch(err){
    status.className='status error show';
    status.textContent='NO SE ENVIÓ el formulario: '+(err&&err.message?err.message:'error desconocido');

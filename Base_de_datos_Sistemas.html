@@ -233,10 +233,12 @@ table{min-width:2500px}th small{display:block;margin-top:2px;font:500 11px ui-mo
 <dialog id="dPass" class="small">
   <h2>Eliminar proveedor</h2>
   <p id="pTxt"></p>
-  <input type="password" id="pass" placeholder="Contraseña" autocomplete="new-password" aria-label="Contraseña">
-  <div class="err" id="pErr" role="alert"></div>
-  <p style="margin:0;font-size:13px">Se borra definitivamente a las 24 h. Hasta entonces podés volver atrás.</p>
-  <div class="row"><button id="pNo">Cancelar</button><button id="pOk" class="danger fill">Eliminar</button></div>
+  <div id="pPaso1"><div class="row"><button id="pNo">No</button><button id="pSi" class="danger fill">Sí</button></div></div>
+  <div id="pPaso2" hidden>
+    <p style="margin:0 0 10px;font-size:13px">Elegí cuándo se elimina. Si elegís 8 h, hasta entonces podés volver atrás.</p>
+    <div class="row" style="flex-wrap:wrap"><button id="pLuego">Eliminar en 8 h</button><button id="pAhora" class="danger fill">Eliminar ahora</button></div>
+    <div class="row" style="margin-top:8px"><button id="pCancel">Cancelar</button></div>
+  </div>
 </dialog>
 
 <canvas id="nieve" hidden></canvas>
@@ -264,7 +266,7 @@ const NCOL=CAMPOS.length+5;
 /* Retenciones (grilla PVMPRR): la fila es la ubicación; col. 3 = PVMPRR_TIPRET (sigla), col. 5 = PVMPRR_CODRET (código) */
 const ORDEN=['RA','RC','RG','RI','RL','RS','RV'];
 const CLAVE='Slots2026!';
-const HORAS24=24*60*60*1000;
+const HORAS24=8*60*60*1000; // tiempo antes de borrar definitivamente (8 h)
 let DATA=[],ST={softland:{},borrado:{}},sortKey='fecha',sortDir=-1,pendDel=null,toastT=null;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -619,29 +621,37 @@ $('body').addEventListener('click',e=>{
   if(b){const r=DATA.find(x=>idDe(x)===b.dataset.xls);if(r)extraerTodo([r]).then(()=>bajar([r],'Proveedor_'+String(val(r,'nrodoc')||r.cuit).replace(/\D/g,'')+'_'+hoy()));return;}
   b=t.closest('button[data-del]');
   if(b){const r=DATA.find(x=>idDe(x)===b.dataset.del);if(!r)return;pendDel=b.dataset.del;
-    $('pTxt').textContent='Vas a eliminar a '+r.razon+' ('+r.cuit+'). Ingresá la contraseña para continuar.';
-    $('pass').value='';$('pErr').textContent='';$('dPass').showModal();$('pass').focus();return;}
+    $('pTxt').textContent='¿Seguro que querés eliminar a '+r.razon+' ('+r.cuit+')?';
+    $('pPaso1').hidden=false;$('pPaso2').hidden=true;$('dPass').showModal();return;}
   b=t.closest('button[data-undo]');
   if(b)deshacer(b.dataset.undo);
 });
 
-/* ---------- Eliminar con contraseña y 24 h para volver atrás ---------- */
-function confirmarBorrado(){
-  if($('pass').value!==CLAVE){$('pErr').textContent='Contraseña incorrecta.';$('dPass').classList.remove('sacude');void $('dPass').offsetWidth;$('dPass').classList.add('sacude');$('pass').select();return;}
+/* ---------- Eliminar: confirmación Sí/No, y luego "ahora" o "en 8 h" (con opción de volver atrás) ---------- */
+function programarEn8h(){
   const id=pendDel,ts=Date.now();
   ST.borrado[id]=ts;guardarLocal();if(gs)gs.programarBorrado(id,ts);
   $('dPass').close();pintar();
-  aviso('Eliminación programada. Se borra en 24 h.',()=>deshacer(id));
+  aviso('Eliminación programada. Se borra en 8 h.',()=>deshacer(id));
+}
+function eliminarAhora(){
+  const id=pendDel;
+  DATA=DATA.filter(r=>idDe(r)!==id);delete ST.borrado[id];delete ST.softland[id];guardarLocal();
+  if(gs)Promise.resolve(gs.purgarEnvio(id)).catch(e=>alert('No se pudo borrar en el servidor: '+e.message));
+  $('dPass').close();pintar();
+  aviso('Proveedor eliminado.',null);
 }
 function deshacer(id){
   delete ST.borrado[id];guardarLocal();if(gs)gs.cancelarBorrado(id);
   $('toast').hidden=true;pintar();
 }
-$('pOk').onclick=confirmarBorrado;
-$('pass').addEventListener('keydown',e=>{if(e.key==='Enter')confirmarBorrado();});
+$('pSi').onclick=()=>{$('pPaso1').hidden=true;$('pPaso2').hidden=false;};
+$('pLuego').onclick=programarEn8h;
+$('pAhora').onclick=eliminarAhora;
 $('pNo').onclick=()=>$('dPass').close();
+$('pCancel').onclick=()=>$('dPass').close();
 function aviso(txt,fn){
-  $('toastTxt').textContent=txt;$('toast').hidden=false;$('toastUndo').onclick=fn;
+  $('toastTxt').textContent=txt;$('toast').hidden=false;$('toastUndo').style.display=fn?'':'none';$('toastUndo').onclick=fn;
   clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,10000);
 }
 

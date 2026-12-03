@@ -4,7 +4,10 @@
 // Modo "local":  respaldo en este navegador (IndexedDB), solo para pruebas.
 (function(){
   // URL de la implementación de Apps Script (termina en /exec). Si la cambiás, solo editás esta línea.
-  const GAS_URL='https://script.google.com/macros/s/AKfycbyQswkFttaPqdrw4GDbwd64jEmmnf7L-ngLxfjYTZ70c8pFzK3HsktRs_qkQchfiQySZw/exec';
+  const GAS_URL='https://script.google.com/macros/s/AKfycbx8w62IM4DJwdKKJDiCELfCvKuiew_SXH7nSHTgJ90usqw8tBt0iP6bBB5xtacFT8e2Lw/exec';
+
+  // Despierta el servidor de Google apenas carga la página, así el primer envío no espera el arranque.
+  try{if(GAS_URL)fetch(GAS_URL,{mode:'no-cors',cache:'no-store'}).catch(()=>{})}catch(e){}
 
   let mode=null,dbp=null;
   const b64ToBlob=(b64,type='application/pdf')=>{const bin=atob(b64),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type})};
@@ -99,11 +102,12 @@
       if(m==='server'){const r=await api(`api/envios/${encodeURIComponent(id)}/archivo?i=${i}&src=${src}`);return r.blob()}
       const rec=await tx(s=>s.get(id));return (src==='compras'?rec.adjuntosData:rec.archivosData)[i];
     },
-    async setEstado(id,estado){
+    // quien='compras' mueve solo el estado de Compras; sin 'quien' mueve el de Sistemas
+    async setEstado(id,estado,quien){
       const m=await detect();
-      if(m==='gas')return gas('estado',{id,estado});
+      if(m==='gas')return gas('estado',{id,estado,quien});
       if(m==='server'){return (await api(`api/envios/${encodeURIComponent(id)}/estado`,{method:'POST',body:JSON.stringify({estado})})).json()}
-      const rec=await tx(s=>s.get(id));rec.estado=estado;rec.estadoFecha=new Date().toISOString();await tx(s=>s.put(rec),true);return rec;
+      const rec=await tx(s=>s.get(id));if(quien==='compras'){rec.estadoCompras=estado}else{rec.estado=estado}rec.estadoFecha=new Date().toISOString();await tx(s=>s.put(rec),true);return rec;
     },
     // onProgress(n,total,nombre) es opcional: sirve para mostrar el avance al subir cada documento.
     async saveCompras(id,pdfBase64,datos,adjuntos=[],onProgress){
@@ -115,7 +119,7 @@
         return gas('comprasFin',{id,total:lista.length,adjuntos:sinDatos(lista)});
       }
       if(m==='server'){return (await api(`api/envios/${encodeURIComponent(id)}/compras`,{method:'POST',body:JSON.stringify({pdfBase64,datos,adjuntos})})).json()}
-      const rec=await tx(s=>s.get(id));Object.assign(rec,datos||{},{comprasEnviado:true,comprasFecha:new Date().toISOString(),pdfCompras:b64ToBlob(pdfBase64),
+      const rec=await tx(s=>s.get(id));Object.assign(rec,datos||{},{estadoCompras:'lista',comprasEnviado:true,comprasFecha:new Date().toISOString(),pdfCompras:b64ToBlob(pdfBase64),
         adjuntosCompras:adjuntos.map(a=>({name:a.name,mimeType:a.mimeType||'',kb:Math.round(a.base64.length*0.75/1024)})),adjuntosData:adjuntos.map(a=>b64ToBlob(a.base64,a.mimeType||'application/octet-stream'))});await tx(s=>s.put(rec),true);return rec;
     },
     // adjuntos = documentos propios de Sistemas; opts.sinCompras = carpeta nueva creada por Sistemas
