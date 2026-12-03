@@ -4,7 +4,7 @@
 // Modo "local":  respaldo en este navegador (IndexedDB), solo para pruebas.
 (function(){
   // URL de la implementación de Apps Script (termina en /exec). Si la cambiás, solo editás esta línea.
-  const GAS_URL='https://script.google.com/macros/s/AKfycbwiRA6qTfK2NDoFxSwhN5tfNZ4r3bzeElwrpjmEdMrT5S307EmLS9Go6GBNcehpoJ6J6w/exec';
+  const GAS_URL='https://script.google.com/macros/s/AKfycbzhkVncuFjJCRwMASMUMo04B6f_48NLE8BmI8NhbwDJymi-migbNi-MxTI6WA34t75kIg/exec';
 
   let mode=null,dbp=null;
   const b64ToBlob=(b64,type='application/pdf')=>{const bin=atob(b64),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type})};
