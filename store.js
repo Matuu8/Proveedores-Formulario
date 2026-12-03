@@ -4,7 +4,7 @@
 // Modo "local":  respaldo en este navegador (IndexedDB), solo para pruebas.
 (function(){
   // URL de la implementación de Apps Script (termina en /exec). Si la cambiás, solo editás esta línea.
-  const GAS_URL='https://script.google.com/macros/s/AKfycbzhkVncuFjJCRwMASMUMo04B6f_48NLE8BmI8NhbwDJymi-migbNi-MxTI6WA34t75kIg/exec';
+  const GAS_URL='https://script.google.com/macros/s/AKfycbyQswkFttaPqdrw4GDbwd64jEmmnf7L-ngLxfjYTZ70c8pFzK3HsktRs_qkQchfiQySZw/exec';
 
   let mode=null,dbp=null;
   const b64ToBlob=(b64,type='application/pdf')=>{const bin=atob(b64),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type})};
@@ -31,6 +31,17 @@
     }
     throw ultimo;
   }
+
+  // Sube documentos de a 3 a la vez (el primero solo, porque prepara la carpeta). Mucho más rápido que de a uno.
+  async function subirLista(accion,id,lista,onProgress,primeroSolo){
+    const total=lista.length;let iniciados=0,sig=0;
+    const subir=async i=>{if(onProgress)onProgress(++iniciados,total,lista[i].name);
+      await gas(accion,{id,index:i,file:{name:lista[i].name,mimeType:lista[i].mimeType||'',base64:lista[i].base64}})};
+    if(primeroSolo&&total){await subir(0);sig=1}
+    const n=Math.min(3,total-sig);
+    await Promise.all(Array.from({length:Math.max(0,n)},async()=>{while(sig<total){const i=sig++;await subir(i)}}));
+  }
+  const sinDatos=lista=>lista.map(a=>({name:a.name,mimeType:a.mimeType||'',kb:Math.round(a.base64.length*0.75/1024)}));
 
   async function detect(){
     if(mode)return mode;
@@ -100,11 +111,8 @@
       if(m==='gas'){
         const lista=(adjuntos||[]).filter(a=>a&&a.base64);
         await gas('comprasInicio',{id,pdfBase64,datos});
-        for(let i=0;i<lista.length;i++){
-          if(onProgress)onProgress(i+1,lista.length,lista[i].name);
-          await gas('comprasAdjunto',{id,index:i,file:{name:lista[i].name,mimeType:lista[i].mimeType||'',base64:lista[i].base64}});
-        }
-        return gas('comprasFin',{id,total:lista.length});
+        await subirLista('comprasAdjunto',id,lista,onProgress,false);
+        return gas('comprasFin',{id,total:lista.length,adjuntos:sinDatos(lista)});
       }
       if(m==='server'){return (await api(`api/envios/${encodeURIComponent(id)}/compras`,{method:'POST',body:JSON.stringify({pdfBase64,datos,adjuntos})})).json()}
       const rec=await tx(s=>s.get(id));Object.assign(rec,datos||{},{comprasEnviado:true,comprasFecha:new Date().toISOString(),pdfCompras:b64ToBlob(pdfBase64),
@@ -115,14 +123,11 @@
       const m=await detect();
       if(m==='gas'){
         const lista=(adjuntos||[]).filter(a=>a&&a.base64);
-        for(let i=0;i<lista.length;i++){
-          if(onProgress)onProgress(i+1,lista.length,lista[i].name);
-          await gas('sistemasAdjunto',{id,index:i,file:{name:lista[i].name,mimeType:lista[i].mimeType||'',base64:lista[i].base64}});
-        }
-        return gas('sistemas',{id,pdfBase64,datos,totalAdjuntos:lista.length,sinCompras:!!opts.sinCompras});
+        await subirLista('sistemasAdjunto',id,lista,onProgress,true);
+        return gas('sistemas',{id,pdfBase64,datos,totalAdjuntos:lista.length,adjuntos:sinDatos(lista),sinCompras:!!opts.sinCompras});
       }
       if(m==='server'){return (await api(`api/envios/${encodeURIComponent(id)}/sistemas`,{method:'POST',body:JSON.stringify({pdfBase64,datos})})).json()}
-      const rec=await tx(s=>s.get(id));Object.assign(rec,datos||{},{baseDatosEnviado:true,baseDatosFecha:new Date().toISOString(),pdfSistemas:b64ToBlob(pdfBase64)});await tx(s=>s.put(rec),true);return rec;
+      const rec=await tx(s=>s.get(id));Object.assign(rec,datos||{},{estado:'lista',baseDatosEnviado:true,baseDatosFecha:new Date().toISOString(),pdfSistemas:b64ToBlob(pdfBase64)});await tx(s=>s.put(rec),true);return rec;
     },
     // --- Base de datos de Sistemas (solo con Apps Script): estados compartidos entre equipos ---
     hasGas:!!GAS_URL,

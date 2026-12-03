@@ -202,7 +202,7 @@ table{min-width:2500px}th small{display:block;margin-top:2px;font:500 11px ui-mo
 </header>
 
 <div class="bar">
-  <input type="search" id="q" placeholder="Buscar por CUIT, razón social, retención…" aria-label="Buscar">
+  <input type="search" id="q" name="filtro_envios_bd" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" placeholder="Buscar por CUIT, razón social, retención…" aria-label="Buscar">
   <select id="fSoft" aria-label="Filtrar por Softland"><option value="">Todos (Softland)</option><option value="si">Subidos a Softland</option><option value="no">Sin subir a Softland</option></select>
   <button id="btnRef">Actualizar</button>
   <button id="btnMarcar" title="Marca como subidos todos los que están visibles en el cuadro">Marcar visibles como subidos</button>
@@ -233,7 +233,7 @@ table{min-width:2500px}th small{display:block;margin-top:2px;font:500 11px ui-mo
 <dialog id="dPass" class="small">
   <h2>Eliminar proveedor</h2>
   <p id="pTxt"></p>
-  <input type="password" id="pass" placeholder="Contraseña" autocomplete="off" aria-label="Contraseña">
+  <input type="password" id="pass" placeholder="Contraseña" autocomplete="new-password" aria-label="Contraseña">
   <div class="err" id="pErr" role="alert"></div>
   <p style="margin:0;font-size:13px">Se borra definitivamente a las 24 h. Hasta entonces podés volver atrás.</p>
   <div class="row"><button id="pNo">Cancelar</button><button id="pOk" class="danger fill">Eliminar</button></div>
@@ -497,7 +497,11 @@ function pintar(){
   }).join('');
 }
 $('head').addEventListener('click',e=>{const h=e.target.closest('th[data-k]');const k=h&&h.dataset.k;if(!k)return;sortDir=sortKey===k?-sortDir:1;sortKey=k;pintar();});
-['q','fSoft'].forEach(id=>$(id).addEventListener('input',()=>{MANT.clear();pintar();}));
+// El navegador a veces autocompleta el buscador con el usuario guardado ("Sistemas") y oculta todas las filas.
+// Solo se acepta texto escrito o pegado por la persona; cualquier otro valor se borra.
+let qTipeo=false;['keydown','paste','beforeinput','compositionstart'].forEach(ev=>$('q').addEventListener(ev,()=>{qTipeo=true;}));
+$('q').value='';
+['q','fSoft'].forEach(id=>$(id).addEventListener('input',()=>{if(!qTipeo&&$('q').value){$('q').value='';}MANT.clear();pintar();}));
 $('btnRef').onclick=()=>{MANT.clear();cargar();};
 setInterval(()=>{if(!document.hidden){purgarVencidos();pintar();}},30000);
 

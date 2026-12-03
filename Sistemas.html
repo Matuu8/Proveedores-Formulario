@@ -2929,13 +2929,15 @@ if(panel){
    const files=[];
    if(m.comprasEnviado){
     // Compras ya envió: se usa SU PDF + la documentación (ARCA, CBU, IIBB...). No se usa el PDF del proveedor.
-    files.push(new File([await SlotsStore.pdf(id,'compras')],fname(m,'compras'),{type:'application/pdf'}));
+    const pdfP=SlotsStore.pdf(id,'compras');
     const vistos=new Set();
     const lista=[...(m.archivos||[]).map((a,i)=>({a,i,src:'proveedor'})),...(m.adjuntosCompras||[]).map((a,i)=>({a,i,src:'compras'}))];
-    for(const {a,i,src} of lista){
-     const k=(a.name||'')+'|'+(a.kb||'');if(vistos.has(k))continue;vistos.add(k);
-     files.push(new File([await SlotsStore.archivo(id,i,src)],a.name||('archivo_'+(i+1)),{type:a.mimeType||'application/octet-stream'}));
-    }
+    const unicos=[];
+    for(const {a,i,src} of lista){const k=(a.name||'')+'|'+(a.kb||'');if(vistos.has(k))continue;vistos.add(k);unicos.push({a,i,src});}
+    // Todo se descarga a la vez (antes era un documento por vez)
+    const blobs=await Promise.all(unicos.map(u=>SlotsStore.archivo(id,u.i,u.src)));
+    files.push(new File([await pdfP],fname(m,'compras'),{type:'application/pdf'}));
+    unicos.forEach((u,j)=>files.push(new File([blobs[j]],u.a.name||('archivo_'+(u.i+1)),{type:u.a.mimeType||'application/octet-stream'})));
    }else{
     files.push(new File([await SlotsStore.pdf(id,'proveedor')],fname(m,'p'),{type:'application/pdf'}));
    }
