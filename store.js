@@ -4,7 +4,7 @@
 // Modo "local":  respaldo en este navegador (IndexedDB), solo para pruebas.
 (function(){
   // URL de la implementación de Apps Script (termina en /exec). Si la cambiás, solo editás esta línea.
-  const GAS_URL='https://script.google.com/macros/s/AKfycbyzZEnTRVkdX8pBYGhvHorfjTDsPdCLngsbfbxdNLPBHSvpW8vPW2tWYTLKmT8f66tZQQ/exec';
+  const GAS_URL='https://script.google.com/macros/s/AKfycbwiRA6qTfK2NDoFxSwhN5tfNZ4r3bzeElwrpjmEdMrT5S307EmLS9Go6GBNcehpoJ6J6w/exec';
 
   let mode=null,dbp=null;
   const b64ToBlob=(b64,type='application/pdf')=>{const bin=atob(b64),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type})};
@@ -110,12 +110,27 @@
       const rec=await tx(s=>s.get(id));Object.assign(rec,datos||{},{comprasEnviado:true,comprasFecha:new Date().toISOString(),pdfCompras:b64ToBlob(pdfBase64),
         adjuntosCompras:adjuntos.map(a=>({name:a.name,mimeType:a.mimeType||'',kb:Math.round(a.base64.length*0.75/1024)})),adjuntosData:adjuntos.map(a=>b64ToBlob(a.base64,a.mimeType||'application/octet-stream'))});await tx(s=>s.put(rec),true);return rec;
     },
-    async saveSistemas(id,pdfBase64,datos){
+    // adjuntos = documentos propios de Sistemas; opts.sinCompras = carpeta nueva creada por Sistemas
+    async saveSistemas(id,pdfBase64,datos,adjuntos=[],onProgress,opts={}){
       const m=await detect();
-      if(m==='gas')return gas('sistemas',{id,pdfBase64,datos});
+      if(m==='gas'){
+        const lista=(adjuntos||[]).filter(a=>a&&a.base64);
+        for(let i=0;i<lista.length;i++){
+          if(onProgress)onProgress(i+1,lista.length,lista[i].name);
+          await gas('sistemasAdjunto',{id,index:i,file:{name:lista[i].name,mimeType:lista[i].mimeType||'',base64:lista[i].base64}});
+        }
+        return gas('sistemas',{id,pdfBase64,datos,totalAdjuntos:lista.length,sinCompras:!!opts.sinCompras});
+      }
       if(m==='server'){return (await api(`api/envios/${encodeURIComponent(id)}/sistemas`,{method:'POST',body:JSON.stringify({pdfBase64,datos})})).json()}
       const rec=await tx(s=>s.get(id));Object.assign(rec,datos||{},{baseDatosEnviado:true,baseDatosFecha:new Date().toISOString(),pdfSistemas:b64ToBlob(pdfBase64)});await tx(s=>s.put(rec),true);return rec;
     },
+    // --- Base de datos de Sistemas (solo con Apps Script): estados compartidos entre equipos ---
+    hasGas:!!GAS_URL,
+    estadosBD(){return gas('estadosBD')},
+    setSoftland(ids,val){return gas('setSoftland',{ids,val:!!val})},
+    programarBorrado(id,ts){return gas('programarBorrado',{id,ts})},
+    cancelarBorrado(id){return gas('cancelarBorrado',{id})},
+    purgarEnvio(id){return gas('purgarEnvio',{id})},
     b64ToBlob
   };
 })();

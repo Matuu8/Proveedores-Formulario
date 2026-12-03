@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es" data-theme="light">
 <head>
+<script>try{if(sessionStorage.getItem("gs_sector")!=="sistemas")location.replace("index.html")}catch(e){}</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Panel de proveedores · Grupo Slots</title>
@@ -241,6 +242,7 @@ table{min-width:2500px}th small{display:block;margin-top:2px;font:500 11px ui-mo
 <canvas id="nieve" hidden></canvas>
 <div class="toast" id="toast" hidden><span id="toastTxt"></span><button id="toastUndo">↩ Volver atrás</button></div>
 
+<script src="store.js"></script>
 <script>
 /* [clave, etiqueta, código Softland, claves posibles en el envío, etiquetas a buscar en los PDF] — códigos tomados del papel manuscrito */
 const CAMPOS=[
@@ -266,7 +268,66 @@ const HORAS24=24*60*60*1000;
 let DATA=[],ST={softland:{},borrado:{}},sortKey='fecha',sortDir=-1,pendDel=null,toastT=null;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const gs=window.google&&google.script&&google.script.run;
+const gs=(()=>{
+  if(window.google&&google.script&&google.script.run)return google.script.run;   // si algún día se aloja dentro de Apps Script
+  if(!(window.SlotsStore&&SlotsStore.hasGas))return undefined;
+  /* Capa que reemplaza a google.script.run usando el Apps Script publicado (Drive compartido entre equipos). */
+  const META={};
+  const mapMeta=m=>({
+    fecha:m.baseDatosFecha||m.creado||'',
+    tramite:m.tipoTramite||'',
+    cuit:m.cuit||'',
+    razon:m.razon||m.nombreFantasia||'Proveedor sin nombre',
+    queProvee:m.queProvee||'',
+    ganancias:m.impGanancias||'',
+    retenciones:Array.isArray(m.retenciones)?m.retenciones.filter(x=>x&&x.codigo).map(x=>x.codigo+':'+(x.valor||'')).join('|'):String(m.retenciones||''),
+    cargadoPor:m.cargadoPor||'',
+    estado:m.estadoContabilidad||'PENDIENTE',
+    tipoDocumento:'CUIT',
+    situacionImpositiva:m.situacion||'',
+    direccion:[m.direccion,m.numero,m.pisoDepto].filter(Boolean).join(' '),
+    email:m.email||m.correoComercial||'',
+    pais:m.pais||'',cp:m.cp||'',
+    jurisdiccion:m.jurisdiccion||m.provincia||'',
+    comprador:m.nombreComprador||m.otroContratante||m.comprador||'',
+    condicionPago:m.condicionPagoNegociada||'',
+    sectorPagos:m.sectorPagos||'',
+    comprobanteOriginal:m.comprobanteOriginal||'',
+    carpetaUrl:'#',carpetaId:m.id
+  });
+  const IMPL={
+    async listarEnvios(){const l=await SlotsStore.baseDatos();l.forEach(m=>{META[m.id]=m});return l.map(mapMeta);},
+    async obtenerEstados(){const s=await SlotsStore.estadosBD();return {softland:s.softland||{},borrado:s.borrado||{}};},
+    async setSoftland(ids,val){await SlotsStore.setSoftland(ids,val);return true;},
+    async programarBorrado(id,ts){await SlotsStore.programarBorrado(id,ts);return true;},
+    async cancelarBorrado(id){await SlotsStore.cancelarBorrado(id);return true;},
+    async purgarEnvio(id){await SlotsStore.purgarEnvio(id);return true;},
+    async listarArchivos(id){
+      let m=META[id];
+      if(!m){(await SlotsStore.baseDatos()).forEach(x=>{META[x.id]=x});m=META[id];}
+      if(!m)return [];
+      const base=String(m.razon||'proveedor').replace(/[^A-Za-z0-9]+/g,'_').slice(0,40);
+      const tareas=[];
+      if(m.baseDatosEnviado)tareas.push({name:'Formulario_Sistemas_'+base+'.pdf',get:()=>SlotsStore.pdf(id,'sistemas')});
+      if(m.comprasEnviado)tareas.push({name:'Formulario_Compras_'+base+'.pdf',get:()=>SlotsStore.pdf(id,'compras')});
+      const vistos=new Set();
+      [...(m.archivos||[]).map((a,i)=>({a,i,src:'proveedor'})),...(m.adjuntosCompras||[]).map((a,i)=>({a,i,src:'compras'})),...(m.adjuntosSistemas||[]).map((a,i)=>({a,i,src:'sistemas'}))]
+        .forEach(({a,i,src})=>{const k=(a.name||'')+'|'+(a.kb||'');if(vistos.has(k))return;vistos.add(k);tareas.push({name:a.name||('archivo_'+(i+1)),get:()=>SlotsStore.archivo(id,i,src)});});
+      const res=await Promise.all(tareas.map(async t=>{
+        try{const blob=await t.get();const url=URL.createObjectURL(blob);
+          return {name:t.name,size:Math.max(1,Math.round(blob.size/1024))+' KB',url,downloadUrl:url,previewUrl:url,_demo:true,_pdf:/pdf/i.test(blob.type||'')||/\.pdf$/i.test(t.name)};
+        }catch(e){return null;}
+      }));
+      return res.filter(Boolean);
+    }
+  };
+  const crear=(ok,ko)=>{
+    const o={withSuccessHandler:f=>crear(f,ko),withFailureHandler:f=>crear(ok,f),_shim:true};
+    Object.keys(IMPL).forEach(k=>{o[k]=(...a)=>{Promise.resolve().then(()=>IMPL[k](...a)).then(r=>{if(ok)ok(r);},e=>{if(ko)ko(e);});};});
+    return o;
+  };
+  return crear(null,null);
+})();
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
 /* ---------- Datos de ejemplo (fuera de Apps Script) ---------- */
@@ -299,6 +360,7 @@ function cargarEstados(cb){
 }
 function guardarLocal(){if(!gs)ls.set('panel_estado',JSON.stringify(ST));}
 function leerEnviosDeSistemas(){
+  if(gs&&gs._shim)return Promise.resolve([]);   // con Drive no se usan los registros locales del navegador
   return new Promise((resolve)=>{
     if(!('indexedDB' in window)){resolve([]);return;}
     const req=indexedDB.open('GrupoSlotsFlujo',1);
@@ -369,6 +431,7 @@ async function cargar(){
       fin();
     }).withFailureHandler(e=>{
       DATA=locales;
+      if(gs&&gs._shim){$('body').innerHTML='<tr><td class="msg" colspan="'+NCOL+'">No se pudieron cargar los envíos: '+esc((e&&e.message)||e)+'</td></tr>';return;}
       cargarEstados(()=>{purgarVencidos();pintar();});
       console.warn('No se pudo consultar el servidor de proveedores; se muestran los registros locales.',e);
     }).listarEnvios();
@@ -665,7 +728,7 @@ const pGs=(m,a)=>new Promise((ok,ko)=>gs.withSuccessHandler(ok).withFailureHandl
 const leyendo={};
 function extraer(r){
   const id=idDe(r);
-  if(!gs||!window.pdfjsLib||(EXTRA[id]&&EXTRA[id]._ok))return Promise.resolve();
+  if(!gs||gs._shim||!window.pdfjsLib||(EXTRA[id]&&EXTRA[id]._ok))return Promise.resolve();
   return leyendo[id]||(leyendo[id]=(async()=>{
     try{
       const out={},pf={};
@@ -682,7 +745,7 @@ function extraer(r){
 }
 async function extraerTodo(rs){
   rs=(rs||DATA.filter(r=>!venceEn(r))).filter(r=>!(EXTRA[idDe(r)]&&EXTRA[idDe(r)]._ok));
-  if(!gs||!rs.length||!window.pdfjsLib)return;
+  if(!gs||gs._shim||!rs.length||!window.pdfjsLib)return;
   $('count').textContent='Leyendo archivos de '+rs.length+' proveedor(es)…';
   let i=0;await Promise.all([0,1,2].map(async()=>{while(i<rs.length)await extraer(rs[i++]);}));
   pintar();

@@ -2215,49 +2215,28 @@ $('dataForm').addEventListener('submit',async e=>{
 
  try{
   payload.pdfBase64=await generarPdfUnificado(payload);
-  payload.archivosDrive=(payload.archivos||[]).map(f=>({name:f.name,mimeType:f.mimeType,base64:f.base64}));
-  // El PDF de Sistemas y cada documento original se guardan como archivos independientes.
-  const idGuardado=sessionStorage.getItem('grupoSlots_ultimaSolicitudSistemas')||
-   ('SIS_'+Date.now()+'_'+Math.random().toString(36).slice(2,8));
-  const anterior=await obtenerRegistroFlujoSistemas(idGuardado);
-  const datosCompras=anterior?.datosCompras||anterior?.datos||null;
-  const registro={
-   ...(anterior||{}),
-   id:idGuardado,
-   origen:'Sistemas',
-   destino:'Base_de_datos_Sistemas',
-   fecha:anterior?.fecha||anterior?.creado||fechaHoraEnvio.toISOString(),
-   fechaEnvioSistemas:fechaHoraEnvio.toISOString(),
-   creado:anterior?.creado||fechaHoraEnvio.toISOString(),
-   estado:'pendiente',
-   razon:payload.razon||anterior?.razon||anterior?.proveedor||'Proveedor sin nombre',
-   proveedor:payload.razon||anterior?.proveedor||'Proveedor sin nombre',
-   cuit:payload.cuit||anterior?.cuit||'',
-   tipoTramite:payload.tipoTramite,
-   datosCompras,
-   datosSistemas:payload,
-   datos:{...(anterior?.datos||{}),...payload},
-   pdfBase64:payload.pdfBase64,
-   archivosBase64:(()=>{
-    const todos=[
-     ...(datosCompras?.pdfBase64?[{name:'Formulario de Compras.pdf',mimeType:'application/pdf',base64:datosCompras.pdfBase64}]:[]),
-     ...(datosCompras?.archivos||[]),
-     ...(datosCompras?.extraAttachments||[]),
-     {name:'Formulario de Sistemas.pdf',mimeType:'application/pdf',base64:payload.pdfBase64},
-     ...(payload.archivosDrive||[]),
-     ...(payload.extraAttachments||[])
-    ];
-    return todos.filter(f=>f&&f.base64);
-   })()
-  };
-  await guardarRegistroEnBaseSistemas(registro);
-  status.textContent='Solicitud guardada correctamente. Abriendo Base_de_datos_Sistemas…';
-  try{sessionStorage.setItem('grupoSlots_ultimaSolicitudSistemas',idGuardado);}catch(_){}
-  window.location.href='Base_de_datos_Sistemas.html';
+  // Se guarda en Drive: PDF final de Sistemas + documentos propios de Sistemas. Así lo ve Base de datos desde cualquier equipo.
+  const {archivos:_a,extraAttachments:_e,pdfBase64:_p,archivosDrive:_d,website:_w,...datosMeta}=payload;
+  datosMeta.comprador=payload.nombreComprador||payload.otroContratante||'';
+  const adjuntos=(payload.extraAttachments||[]).filter(f=>f&&f.base64).map(f=>({name:f.name,mimeType:f.mimeType,base64:f.base64}));
+  let carpeta=window.__folder,sinCompras=false;
+  if(!(carpeta&&carpeta.id)){
+   status.textContent='Creando la carpeta del proveedor…';
+   const originales=(payload.archivos||[]).filter(f=>f&&f.base64).map(f=>({name:f.name,mimeType:f.mimeType,base64:f.base64}));
+   const nuevoId=await SlotsStore.create({razon:payload.razon||payload.nombreFantasia||'Sin nombre',cuit:payload.cuit,tipoTramite:payload.tipoTramite,emailProveedor:payload.correoComercial||payload.correoPagos,cantArchivos:originales.length,kb:Math.round(payload.pdfBase64.length*0.75/1024)},payload.pdfBase64,{archivos:originales});
+   carpeta={id:nuevoId};window.__folder=carpeta;sinCompras=true;
+  }
+  status.textContent='Enviando el formulario de Sistemas a la Base de datos… No cierre esta página.';
+  const res=await SlotsStore.saveSistemas(carpeta.id,payload.pdfBase64,datosMeta,adjuntos,(n,tot,nom)=>{status.textContent='Enviando documentación '+n+' de '+tot+(nom?' ('+nom+')':'')+'… No cierre esta página.';},{sinCompras});
+  const metaGuardada=(res&&res.meta)||res;
+  if(!metaGuardada||!metaGuardada.baseDatosEnviado)throw new Error('El servidor no confirmó el envío a la Base de datos. Volvé a presionar Enviar.');
+  status.className='status success show';
+  status.textContent='✔ Enviado a la Base de datos de Sistemas. Abriéndola…';
+  setTimeout(()=>{window.location.href='Base_de_datos_Sistemas.html';},900);
  }catch(err){
   button.disabled=false;button.style.opacity='';
   status.className='status error show';
-  status.textContent='NO SE PUDO GUARDAR EN BASE_DE_DATOS_SISTEMAS: '+(err&&err.message?err.message:String(err));
+  status.textContent='NO SE PUDO ENVIAR A LA BASE DE DATOS: '+(err&&err.message?err.message:String(err));
   status.scrollIntoView({behavior:'smooth',block:'center'});
  }
 });

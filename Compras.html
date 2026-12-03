@@ -1828,12 +1828,15 @@ $('dataForm').addEventListener('submit',async e=>{
   if(!guardado||!guardado.comprasEnviado||recibidos<adjuntos.length)throw new Error('El servidor confirmó '+recibidos+' de '+adjuntos.length+' documentos. Volvé a presionar Enviar.');
   registro.datos={...payload,archivos:[]};
   registro.carpetaId=carpeta.id;
-  await guardarSolicitudParaSistemas(registro);
-  // Se conserva una referencia pequeña para que Sistemas pueda identificar la última entrega.
-  try{sessionStorage.setItem('grupoSlots_ultimaSolicitudSistemas',id);}catch(_){}
-  status.className='status success show';
-  status.textContent='✔ Enviado: PDF de Compras'+(adjuntos.length?' + '+adjuntos.length+' documento(s) adicional(es)':'')+'. Abriendo Sistemas…';
-  setTimeout(()=>{window.location.href='Sistemas.html';},1200);
+  // Compras se queda en su pantalla: se limpia el formulario y se actualiza la bandeja.
+  window.__folder=null;
+  form.reset();
+  setTimeout(()=>{
+   status.className='status success show';
+   status.textContent='✔ Enviado a Sistemas: PDF de Compras'+(adjuntos.length?' + '+adjuntos.length+' documento(s) adicional(es)':'')+'. Ya podés cargar otro proveedor.';
+   if(window.__inboxRefresh)window.__inboxRefresh();
+   status.scrollIntoView({behavior:'smooth',block:'center'});
+  },80);
  }catch(err){
   button.disabled=false; button.style.opacity='';
   status.className='status error show';
